@@ -18,7 +18,17 @@
 <input name="email" type="email" class="form-control mb-2" placeholder="E-Mail" required><input name="password_confirm" type="password" class="form-control mb-3" placeholder="Passwort zur Bestätigung" required><button class="btn btn-gold">Speichern</button>
 </form></div></div></div>
 <div class="col-lg-6"><div class="card mb-4"><div class="card-body"><h3>Zahlungsmethoden</h3><ul id="paymentList"></ul>
-<form id="paymentForm"><select name="payment_type" class="form-select mb-2"><option>Kreditkarte</option><option>Debitkarte</option></select><input name="card_holder" class="form-control mb-2" placeholder="Karteninhaber" required><input name="card_number" class="form-control mb-2" placeholder="Kartennummer" required><button class="btn btn-outline-dark">Hinzufügen</button></form>
+<form id="paymentForm">
+  <select name="payment_type" id="accPaymentType" class="form-select mb-2">
+    <option>Kreditkarte</option>
+    <option>Debitkarte</option>
+    <option>PayPal</option>
+  </select>
+  <input name="card_holder" class="form-control mb-2" placeholder="Karten-/Kontoinhaber" required>
+  <!-- Kartennummer wird per JS ausgeblendet, wenn PayPal gewählt ist. -->
+  <div id="accCardNumberWrap"><input name="card_number" id="accCardNumber" class="form-control mb-2" placeholder="Kartennummer" required></div>
+  <button class="btn btn-outline-dark">Hinzufügen</button>
+</form>
 </div></div></div></div>
 <h2>Bestellhistorie</h2><div id="ordersList"></div></div>
 

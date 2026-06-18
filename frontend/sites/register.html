@@ -22,7 +22,18 @@
 <div class="row"><div class="col-md-6 mb-3"><label>E-Mail</label><input name="email" type="email" class="form-control" required></div><div class="col-md-6 mb-3"><label>Benutzername</label><input name="username" class="form-control" required></div></div>
 <div class="row"><div class="col-md-6 mb-3"><label>Passwort</label><input id="password" name="password" type="password" minlength="6" class="form-control" required></div><div class="col-md-6 mb-3"><label>Passwort wiederholen</label><input id="passwordRepeat" name="password_repeat" type="password" minlength="6" class="form-control" required></div></div>
 <h5>Zahlungsinformationen</h5>
-<div class="row"><div class="col-md-4 mb-3"><label>Zahlungsart</label><select name="payment_type" class="form-select" required><option>Kreditkarte</option><option>Debitkarte</option></select></div><div class="col-md-4 mb-3"><label>Karteninhaber</label><input name="card_holder" class="form-control" required></div><div class="col-md-4 mb-3"><label>Kartennummer</label><input name="card_number" class="form-control" required minlength="12"></div></div>
+<div class="row">
+  <div class="col-md-4 mb-3"><label>Zahlungsart</label>
+    <select name="payment_type" id="regPaymentType" class="form-select" required>
+      <option>Kreditkarte</option>
+      <option>Debitkarte</option>
+      <option>PayPal</option>
+    </select>
+  </div>
+  <div class="col-md-4 mb-3"><label>Karten-/Kontoinhaber</label><input name="card_holder" class="form-control" required></div>
+  <!-- Kartennummer wird per JS ausgeblendet, wenn PayPal gewählt ist. -->
+  <div class="col-md-4 mb-3" id="regCardNumberWrap"><label>Kartennummer</label><input name="card_number" id="regCardNumber" class="form-control" minlength="12"></div>
+</div>
 <button class="btn btn-gold">Registrieren</button>
 </form></div></div></div>
 

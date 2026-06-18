@@ -1,16 +1,28 @@
+/**
+ * products.js
+ * ----------------------------------------------------------------------------
+ * Logik der Produktansicht auf der Startseite:
+ *  - Kategorien + Produkte laden
+ *  - Live-Suche (Continuous Search) und Kategorie-Filter ohne Seiten-Reload
+ *  - Produkte per Button oder Drag'n'Drop in den Warenkorb legen (AJAX)
+ */
+
 $(document).ready(function () {
     loadCategories();
     loadProducts();
 
+    // Live-Suche: bei jedem Tastendruck neu laden (ohne Reload).
     $('#searchInput').on('keyup', function () {
         loadProducts();
     });
 
+    // Kategoriewechsel lädt die passenden Produkte nach.
     $('#categorySelect').on('change', function () {
         loadProducts();
     });
 });
 
+// Kategorien in die Auswahlbox laden.
 function loadCategories() {
     apiGet('products.php', { action: 'categories' }).done(function (res) {
         let html = '<option value="">Alle Kategorien</option>';
@@ -19,6 +31,7 @@ function loadCategories() {
     });
 }
 
+// Produkte passend zu Kategorie + Suchbegriff laden und als Karten anzeigen.
 function loadProducts() {
     apiGet('products.php', {
         action: 'list',
@@ -30,6 +43,7 @@ function loadProducts() {
     });
 }
 
+// HTML einer einzelnen Produktkarte (inkl. Drag'n'Drop-Markierung).
 function productCard(p) {
     return `
     <div class="col-md-4 mb-4">
@@ -50,29 +64,37 @@ function productCard(p) {
     </div>`;
 }
 
+// Klick auf "In den Warenkorb".
 $(document).on('click', '.addCartBtn', function () {
     addToCart($(this).data('id'));
 });
 
+/* ---- Drag'n'Drop: Produktkarte auf das Warenkorb-Symbol ziehen ---------- */
+
+// Beim Start des Ziehens die Produkt-ID merken.
 $(document).on('dragstart', '.product-card', function (e) {
     e.originalEvent.dataTransfer.setData('product_id', $(this).data('product-id'));
 });
 
+// Über dem Warenkorb das Ablegen erlauben + optisch markieren.
 $(document).on('dragover', '.cart-drop', function (e) {
     e.preventDefault();
     $(this).addClass('drag-over');
 });
 
+// Markierung wieder entfernen, wenn die Karte den Bereich verlässt/abgelegt wird.
 $(document).on('dragleave drop', '.cart-drop', function () {
     $(this).removeClass('drag-over');
 });
 
+// Ablegen auf dem Warenkorb -> Produkt hinzufügen.
 $(document).on('drop', '.cart-drop', function (e) {
     e.preventDefault();
     const id = e.originalEvent.dataTransfer.getData('product_id');
     if (id) addToCart(id);
 });
 
+// Produkt per AJAX in den Warenkorb legen und den Zähler aktualisieren.
 function addToCart(productId) {
     apiPost('cart.php?action=add', { product_id: productId }).done(function (res) {
         $('#cartCount').text(res.count);

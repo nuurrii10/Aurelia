@@ -1,3 +1,10 @@
+/**
+ * detail.js
+ * ----------------------------------------------------------------------------
+ * Logik der Produkt-Detailseite: lädt das Produkt anhand der id aus der URL
+ * und ermöglicht das Hinzufügen in den Warenkorb (AJAX).
+ */
+
 $(document).ready(function () {
     const id = new URLSearchParams(window.location.search).get('id');
     apiGet('products.php', { action: 'detail', id }).done(function (res) {
@@ -14,6 +21,7 @@ $(document).ready(function () {
                     <button class="btn btn-gold" id="addBtn">In den Warenkorb</button>
                 </div>
             </div>`);
+        // Produkt in den Warenkorb legen und Zähler aktualisieren.
         $('#addBtn').on('click', () => apiPost('cart.php?action=add', { product_id: p.id }).done(r => { $('#cartCount').text(r.count); showMessage('Produkt hinzugefügt.', 'success'); }));
     });
 });

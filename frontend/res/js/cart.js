@@ -1,8 +1,16 @@
+/**
+ * cart.js
+ * ----------------------------------------------------------------------------
+ * Logik der Warenkorb-Seite: Inhalt anzeigen, Mengen ändern/entfernen,
+ * Zahlungsmethode/Gutschein wählen und Bestellung aufgeben.
+ */
+
 $(document).ready(function () {
     loadCart();
     loadPayments();
 });
 
+// Warenkorb-Inhalt laden und als Tabelle mit Mengen-/Entfernen-Feldern zeigen.
 function loadCart() {
     apiGet('cart.php', { action: 'get' }).done(function (res) {
         $('#cartCount').text(res.count || 0);
@@ -27,6 +35,7 @@ function loadCart() {
     });
 }
 
+// Zahlungsmethoden des eingeloggten Users in die Auswahlbox laden.
 function loadPayments() {
     apiGet('account.php', { action: 'payments' }).done(function (res) {
         let html = '<option value="">Keine auswählen</option>';
@@ -35,14 +44,17 @@ function loadPayments() {
     }).fail(() => $('#paymentSelect').html('<option value="">Bitte einloggen</option>'));
 }
 
+// Menge ändern (Backend rechnet Summen neu).
 $(document).on('change', '.qtyInput', function () {
     apiPost('cart.php?action=update', { product_id: $(this).data('id'), quantity: $(this).val() }).done(loadCart);
 });
 
+// Produkt aus dem Warenkorb entfernen.
 $(document).on('click', '.removeBtn', function () {
     apiPost('cart.php?action=remove', { product_id: $(this).data('id') }).done(loadCart);
 });
 
+// Bestellung aufgeben (Zahlungsmethode und/oder Gutschein).
 $('#checkoutBtn').on('click', function () {
     apiPost('orders.php?action=checkout', {
         payment_method_id: $('#paymentSelect').val(),
