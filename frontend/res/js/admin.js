@@ -1,251 +1,785 @@
-/**
- * admin.js
- * ----------------------------------------------------------------------------
- * Frontend-Logik für die Admin-Bereiche:
- *  - Produkte: anlegen, BEARBEITEN, löschen
- *  - Kunden: auflisten, aktiv/inaktiv schalten
- *  - Bestellungen: auflisten, Details ansehen, Status ändern, Positionen entfernen
- *  - Gutscheine: anlegen, auflisten
+/*
+ * Aurelia Adminbereich
  *
- * Welche Funktionen geladen werden, hängt davon ab, welche Elemente auf der
- * jeweiligen Seite vorhanden sind (geprüft per $('#id').length).
+ * Diese Datei verwaltet:
+ * - Produkte anlegen, bearbeiten und deaktivieren
+ * - Kunden aktivieren und deaktivieren
+ * - Kundenbestellungen anzeigen
+ * - Bestellstatus ändern
+ * - Einzelne Bestellpositionen entfernen
+ * - Gutscheine erstellen und anzeigen
  */
 
-// Zwischenspeicher der zuletzt geladenen Admin-Produkte, damit der
-// "Bearbeiten"-Button das Formular ohne erneuten Server-Aufruf befüllen kann.
-let adminProductsCache = [];
+let adminProductsById = new Map();
+let currentCustomerId = 0;
+let currentOrderId = 0;
 
 $(document).ready(function () {
-    if ($('#adminProducts').length) { loadAdminProducts(); loadCategoriesForAdmin(); }
-    if ($('#customersList').length) loadCustomers();
-    if ($('#adminOrders').length) loadAdminOrders();
-    if ($('#voucherList').length) loadVouchers();
+    // Nur jene Funktionen laden, die auf der aktuellen Seite benötigt werden.
+    if ($('#adminProducts').length) {
+        loadCategoriesForAdmin();
+        loadAdminProducts();
+        bindProductForm();
+    }
+
+    if ($('#customersList').length) {
+        loadCustomers();
+        loadAdminOrders();
+        bindOrderButtons();
+    }
+
+    if ($('#voucherList').length) {
+        loadVouchers();
+        bindVoucherForm();
+    }
 });
 
-/* =========================================================================
- *  PRODUKTE
- * ========================================================================= */
-
-// Kategorien in die Auswahlbox des Produktformulars laden.
+/**
+ * Lädt alle verfügbaren Produktkategorien.
+ */
 function loadCategoriesForAdmin() {
-    apiGet('products.php', { action: 'categories' }).done(res => {
-        $('#categoryId').html(res.categories.map(c => `<option value="${c.id}">${c.name}</option>`).join(''));
+    apiGet('products.php', {
+        action: 'categories'
+    }).done(function (response) {
+        const options = response.categories.map(function (category) {
+            return `
+                <option value="${category.id}">
+                    ${escapeHtml(category.name)}
+                </option>
+            `;
+        }).join('');
+
+        $('#categoryId').html(options);
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Kategorien konnten nicht geladen werden.',
+            'danger'
+        );
     });
 }
 
-// Produktliste laden und mit Bearbeiten-/Löschen-Buttons darstellen.
+/**
+ * Lädt alle Produkte für den Adminbereich.
+ * Die Produkte werden zusätzlich lokal gespeichert,
+ * damit sie in das Bearbeitungsformular geladen werden können.
+ */
 function loadAdminProducts() {
-    apiGet('admin.php', { action: 'products' }).done(res => {
-        adminProductsCache = res.products; // für das Bearbeiten merken
-        let html = '<table class="table bg-white align-middle"><tr><th>ID</th><th>Name</th><th>Preis</th><th>Status</th><th></th></tr>';
-        res.products.forEach(p => {
-            html += `<tr>
-                <td>${p.id}</td>
-                <td>${p.name}</td>
-                <td>${money(p.price)}</td>
-                <td>${p.is_active == 1 ? 'aktiv' : 'inaktiv'}</td>
-                <td>
-                    <button class="btn btn-sm btn-outline-dark editProduct me-1" data-id="${p.id}">Bearbeiten</button>
-                    <button class="btn btn-sm btn-danger delProduct" data-id="${p.id}">Löschen</button>
-                </td>
-            </tr>`;
+    apiGet('admin.php', {
+        action: 'products'
+    }).done(function (response) {
+        adminProductsById = new Map(
+            response.products.map(function (product) {
+                return [Number(product.id), product];
+            })
+        );
+
+        let html = `
+            <div class="table-responsive">
+                <table class="table bg-white align-middle">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Kategorie</th>
+                            <th>Preis</th>
+                            <th>Status</th>
+                            <th>Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        response.products.forEach(function (product) {
+            const active = Number(product.is_active) === 1;
+
+            html += `
+                <tr>
+                    <td>${product.id}</td>
+
+                    <td>
+                        ${escapeHtml(product.name)}
+                    </td>
+
+                    <td>
+                        ${escapeHtml(product.category_name)}
+                    </td>
+
+                    <td>
+                        ${money(product.price)}
+                    </td>
+
+                    <td>
+                        ${active ? 'aktiv' : 'inaktiv'}
+                    </td>
+
+                    <td>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary editProduct"
+                                    data-id="${product.id}">
+                                Bearbeiten
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger delProduct"
+                                    data-id="${product.id}"
+                                    ${active ? '' : 'disabled'}>
+                                Löschen
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
         });
-        $('#adminProducts').html(html + '</table>');
-    }).fail(() => window.location.href = 'login.html');
+
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+        $('#adminProducts').html(html);
+    }).fail(function () {
+        window.location.href = 'login.html';
+    });
 }
 
-// Produkt anlegen ODER aktualisieren (FormData wegen optionalem Datei-Upload).
-$('#productForm').on('submit', function (e) {
-    e.preventDefault();
-    $.ajax({
-        url: `${API_BASE}/admin.php?action=saveProduct`,
-        method: 'POST',
-        data: new FormData(this),
-        processData: false,
-        contentType: false,
-        dataType: 'json'
-    }).done(res => {
-        showMessage(res.message, 'success');
-        resetProductForm();      // zurück in den "Anlegen"-Modus
-        loadAdminProducts();
-    }).fail(xhr => showMessage(xhr.responseJSON?.message || 'Produkt konnte nicht gespeichert werden.', 'danger'));
-});
+/**
+ * Registriert das Produktformular.
+ * FormData wird verwendet, da auch Bilder übertragen werden können.
+ */
+function bindProductForm() {
+    $('#productForm').on('submit', function (event) {
+        event.preventDefault();
 
-// "Bearbeiten" geklickt: Produktdaten aus dem Cache ins Formular füllen.
+        $.ajax({
+            url: `${API_BASE}/admin.php?action=saveProduct`,
+            method: 'POST',
+            data: new FormData(this),
+            processData: false,
+            contentType: false,
+            dataType: 'json'
+        }).done(function (response) {
+            showMessage(response.message, 'success');
+            resetProductForm();
+            loadAdminProducts();
+        }).fail(function (xhr) {
+            showMessage(
+                xhr.responseJSON?.message ||
+                'Produkt konnte nicht gespeichert werden.',
+                'danger'
+            );
+        });
+    });
+
+    $('#cancelEditBtn').on('click', function () {
+        resetProductForm();
+    });
+}
+
+/**
+ * Lädt das ausgewählte Produkt in das Formular.
+ */
 $(document).on('click', '.editProduct', function () {
-    const id = $(this).data('id');
-    const p = adminProductsCache.find(x => x.id == id);
-    if (!p) return;
+    const productId = Number($(this).data('id'));
+    const product = adminProductsById.get(productId);
 
-    $('#productId').val(p.id);              // versteckte id -> Backend macht UPDATE
-    $('#oldImage').val(p.image_path);       // bisheriges Bild behalten, wenn kein neues hochgeladen wird
-    $('#prodName').val(p.name);
-    $('#categoryId').val(p.category_id);
-    $('#prodRating').val(p.rating);
-    $('#prodPrice').val(p.price);
-    $('#prodDescription').val(p.description);
+    if (!product) {
+        showMessage(
+            'Produktdaten konnten nicht geladen werden.',
+            'danger'
+        );
+        return;
+    }
 
-    // Formular in den Bearbeiten-Modus umschalten.
-    $('#formTitle').text('Produkt bearbeiten (ID ' + p.id + ')');
-    $('#saveBtn').text('Aktualisieren');
-    $('#cancelEdit').removeClass('d-none');
+    $('#productId').val(product.id);
+    $('#oldImage').val(product.image_path);
 
-    // Zum Formular nach oben scrollen.
-    $('html, body').animate({ scrollTop: $('#productForm').offset().top - 80 }, 200);
+    $('#productName').val(product.name);
+    $('#categoryId').val(product.category_id);
+    $('#productRating').val(product.rating);
+    $('#productPrice').val(product.price);
+    $('#productDescription').val(product.description);
+
+    $('#productFormTitle').text(
+        `Produkt bearbeiten: ${product.name}`
+    );
+
+    $('#saveProductBtn').text('Änderungen speichern');
+
+    $('#cancelEditBtn').removeClass('d-none');
+    $('#editModeBadge').removeClass('d-none');
+
+    document.getElementById('productEditor').scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+    });
 });
 
-// "Abbrechen" im Bearbeiten-Modus: Formular leeren und zurück auf "Anlegen".
-$(document).on('click', '#cancelEdit', function () {
-    resetProductForm();
-});
-
-// Setzt das Produktformular in den Ausgangszustand (Anlegen) zurück.
+/**
+ * Setzt das Formular in den Modus für ein neues Produkt zurück.
+ */
 function resetProductForm() {
     const form = document.getElementById('productForm');
-    if (form) form.reset();
-    $('#productId').val('');
-    $('#oldImage').val('');
-    $('#formTitle').text('Produkt hinzufügen');
-    $('#saveBtn').text('Speichern');
-    $('#cancelEdit').addClass('d-none');
+
+    if (!form) {
+        return;
+    }
+
+    form.reset();
+
+    $('#productId').val(0);
+    $('#oldImage').val('default-product.svg');
+
+    $('#productFormTitle').text('Produkt hinzufügen');
+    $('#saveProductBtn').text('Produkt anlegen');
+
+    $('#cancelEditBtn').addClass('d-none');
+    $('#editModeBadge').addClass('d-none');
 }
 
-// Produkt löschen (Soft-Delete im Backend).
+/**
+ * Deaktiviert ein Produkt nach einer Sicherheitsabfrage.
+ */
 $(document).on('click', '.delProduct', function () {
-    apiPost('admin.php?action=deleteProduct', { id: $(this).data('id') }).done(() => loadAdminProducts());
+    const productId = Number($(this).data('id'));
+
+    const confirmed = window.confirm(
+        'Soll dieses Produkt wirklich deaktiviert werden?'
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    apiPost('admin.php?action=deleteProduct', {
+        id: productId
+    }).done(function (response) {
+        showMessage(response.message, 'success');
+        loadAdminProducts();
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Produkt konnte nicht deaktiviert werden.',
+            'danger'
+        );
+    });
 });
 
-/* =========================================================================
- *  KUNDEN
- * ========================================================================= */
-
-// Kundenliste laden und mit Aktiv/Inaktiv-Button darstellen.
+/**
+ * Lädt alle registrierten Kunden.
+ */
 function loadCustomers() {
-    apiGet('admin.php', { action: 'customers' }).done(res => {
-        let html = '<table class="table bg-white align-middle"><tr><th>Name</th><th>E-Mail</th><th>Status</th><th></th></tr>';
-        res.customers.forEach(c => {
-            html += `<tr>
-                <td>${c.firstname} ${c.lastname}</td>
-                <td>${c.email}</td>
-                <td>${c.is_active == 1 ? 'aktiv' : 'inaktiv'}</td>
-                <td><button class="btn btn-sm btn-outline-dark customerStatus" data-id="${c.id}" data-active="${c.is_active == 1 ? 0 : 1}">${c.is_active == 1 ? 'Deaktivieren' : 'Aktivieren'}</button></td>
-            </tr>`;
+    apiGet('admin.php', {
+        action: 'customers'
+    }).done(function (response) {
+        let html = `
+            <div class="table-responsive">
+                <table class="table bg-white align-middle">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>E-Mail</th>
+                            <th>Benutzername</th>
+                            <th>Status</th>
+                            <th>Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        response.customers.forEach(function (customer) {
+            const active = Number(customer.is_active) === 1;
+            const nextStatus = active ? 0 : 1;
+
+            const customerName =
+                `${customer.firstname} ${customer.lastname}`;
+
+            html += `
+                <tr>
+                    <td>${escapeHtml(customerName)}</td>
+
+                    <td>${escapeHtml(customer.email)}</td>
+
+                    <td>${escapeHtml(customer.username)}</td>
+
+                    <td>${active ? 'aktiv' : 'inaktiv'}</td>
+
+                    <td>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-dark customerOrders"
+                                    data-id="${customer.id}"
+                                    data-name="${escapeHtml(customerName)}">
+                                Bestellungen anzeigen
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary customerStatus"
+                                    data-id="${customer.id}"
+                                    data-active="${nextStatus}">
+                                ${active ? 'Deaktivieren' : 'Aktivieren'}
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
         });
-        $('#customersList').html(html + '</table>');
-    }).fail(() => window.location.href = 'login.html');
-}
 
-// Kunde aktiv/inaktiv schalten.
-$(document).on('click', '.customerStatus', function () {
-    apiPost('admin.php?action=setCustomerActive', { id: $(this).data('id'), is_active: $(this).data('active') }).done(loadCustomers);
-});
-
-/* =========================================================================
- *  BESTELLUNGEN (auflisten, Details, Status, Positionen entfernen)
- * ========================================================================= */
-
-// Alle Bestellungen mit Kundenname und "Details"-Button auflisten.
-function loadAdminOrders() {
-    apiGet('admin.php', { action: 'orders' }).done(res => {
-        let html = '<table class="table bg-white align-middle"><tr><th>ID</th><th>Kunde</th><th>Datum</th><th>Status</th><th>Summe</th><th></th></tr>';
-        res.orders.forEach(o => {
-            html += `<tr>
-                <td>${o.id}</td>
-                <td>${o.customer_name}</td>
-                <td>${o.order_date}</td>
-                <td>${o.status}</td>
-                <td>${money(o.total_amount)}</td>
-                <td><button class="btn btn-sm btn-outline-dark orderDetailsBtn" data-id="${o.id}">Details</button></td>
-            </tr>`;
-        });
-        $('#adminOrders').html(html + '</table>');
-    });
-}
-
-// "Details" einer Bestellung laden und im Panel #orderDetails anzeigen.
-$(document).on('click', '.orderDetailsBtn', function () {
-    showOrderDetails($(this).data('id'));
-});
-
-function showOrderDetails(orderId) {
-    apiGet('admin.php', { action: 'orderDetails', id: orderId }).done(res => {
-        const o = res.order;
-
-        // Status-Auswahl (löst bei Änderung sofort setOrderStatus aus).
-        const statuses = ['offen', 'bezahlt', 'versendet', 'storniert'];
-        const statusOptions = statuses.map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${s}</option>`).join('');
-
-        // Positionen-Tabelle mit "Entfernen"-Button je Position.
-        let rows = res.items.map(i => `
-            <tr>
-                <td>${i.product_name}</td>
-                <td>${i.quantity}</td>
-                <td>${money(i.product_price)}</td>
-                <td>${money(i.product_price * i.quantity)}</td>
-                <td><button class="btn btn-sm btn-outline-danger removeItemBtn" data-item="${i.id}" data-order="${o.id}">Entfernen</button></td>
-            </tr>`).join('');
-
-        if (!rows) rows = '<tr><td colspan="5">Keine (sichtbaren) Positionen.</td></tr>';
-
-        const html = `
-            <div class="card p-3 mb-4">
-                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
-                    <div>
-                        <h4 class="mb-1">Bestellung #${o.id}</h4>
-                        <div class="text-muted small">${o.customer_name} · ${o.email}<br>${o.address}, ${o.zip} ${o.city}<br>${o.order_date}</div>
-                    </div>
-                    <div>
-                        <label class="form-label mb-1">Status</label>
-                        <select class="form-select orderStatusSelect" data-order="${o.id}">${statusOptions}</select>
-                    </div>
-                </div>
-                <table class="table bg-white mt-3 mb-2">
-                    <tr><th>Produkt</th><th>Menge</th><th>Preis</th><th>Summe</th><th></th></tr>
-                    ${rows}
+        html += `
+                    </tbody>
                 </table>
-                <h5 class="text-end">Gesamt: ${money(o.total_amount)}</h5>
-            </div>`;
-        $('#orderDetails').html(html);
-        $('html, body').animate({ scrollTop: $('#orderDetails').offset().top - 80 }, 200);
-    }).fail(xhr => showMessage(xhr.responseJSON?.message || 'Details konnten nicht geladen werden.', 'danger'));
+            </div>
+        `;
+
+        $('#customersList').html(html);
+    }).fail(function () {
+        window.location.href = 'login.html';
+    });
 }
 
-// Bestellstatus ändern.
-$(document).on('change', '.orderStatusSelect', function () {
-    const orderId = $(this).data('order');
-    apiPost('admin.php?action=setOrderStatus', { id: orderId, status: $(this).val() }).done(() => {
-        showMessage('Bestellstatus geändert.', 'success');
-        loadAdminOrders();      // Übersicht aktualisieren
+/**
+ * Ändert den Aktivstatus eines Kunden.
+ */
+$(document).on('click', '.customerStatus', function () {
+    apiPost('admin.php?action=setCustomerActive', {
+        id: Number($(this).data('id')),
+        is_active: Number($(this).data('active'))
+    }).done(function (response) {
+        showMessage(response.message, 'success');
+        loadCustomers();
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Kundenstatus konnte nicht geändert werden.',
+            'danger'
+        );
     });
 });
 
-// Einzelne Position aus der Bestellung entfernen, dann Details neu laden.
-$(document).on('click', '.removeItemBtn', function () {
-    const itemId = $(this).data('item');
-    const orderId = $(this).data('order');
-    apiPost('admin.php?action=removeOrderItem', { id: itemId }).done(() => {
-        showMessage('Position entfernt.', 'success');
-        showOrderDetails(orderId);
+/**
+ * Zeigt nur die Bestellungen des ausgewählten Kunden.
+ */
+$(document).on('click', '.customerOrders', function () {
+    currentCustomerId = Number($(this).data('id'));
+
+    const customerName = String($(this).data('name'));
+
+    $('#orderFilterLabel').text(
+        `Bestellungen von ${customerName}`
+    );
+
+    $('#showAllOrdersBtn').removeClass('d-none');
+
+    loadAdminOrders(currentCustomerId);
+
+    document.getElementById('ordersSection').scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
     });
 });
 
-/* =========================================================================
- *  GUTSCHEINE
- * ========================================================================= */
+/**
+ * Lädt alle Bestellungen oder jene eines einzelnen Kunden.
+ */
+function loadAdminOrders(customerId = 0) {
+    apiGet('admin.php', {
+        action: 'orders',
+        customer_id: customerId || ''
+    }).done(function (response) {
+        if (!response.orders.length) {
+            $('#adminOrders').html(`
+                <div class="alert alert-info">
+                    Für diese Auswahl sind keine Bestellungen vorhanden.
+                </div>
+            `);
+            return;
+        }
 
-// Neuen Gutschein anlegen.
-$('#voucherForm').on('submit', function (e) {
-    e.preventDefault();
-    apiPost('vouchers.php?action=create', Object.fromEntries(new FormData(this).entries()))
-        .done(res => { showMessage(`${res.message} Code: ${res.code}`, 'success'); loadVouchers(); this.reset(); })
-        .fail(xhr => showMessage(xhr.responseJSON?.message || 'Gutschein konnte nicht erstellt werden.', 'danger'));
+        let html = `
+            <div class="table-responsive">
+                <table class="table bg-white align-middle">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Kunde</th>
+                            <th>Datum</th>
+                            <th>Status</th>
+                            <th>Summe</th>
+                            <th>Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        response.orders.forEach(function (order) {
+            html += `
+                <tr>
+                    <td>${order.id}</td>
+
+                    <td>
+                        ${escapeHtml(order.customer_name)}
+                        <br>
+                        <small class="text-muted">
+                            ${escapeHtml(order.customer_email)}
+                        </small>
+                    </td>
+
+                    <td>${escapeHtml(order.order_date)}</td>
+
+                    <td>
+                        <select class="form-select form-select-sm orderStatus"
+                                data-id="${order.id}">
+                            ${createOrderStatusOptions(order.status)}
+                        </select>
+                    </td>
+
+                    <td>${money(order.total_amount)}</td>
+
+                    <td>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary showOrderDetails"
+                                    data-id="${order.id}">
+                                Details
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-success saveOrderStatus"
+                                    data-id="${order.id}">
+                                Status speichern
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+        $('#adminOrders').html(html);
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Bestellungen konnten nicht geladen werden.',
+            'danger'
+        );
+    });
+}
+
+/**
+ * Erstellt die Auswahlmöglichkeiten für den Bestellstatus.
+ */
+function createOrderStatusOptions(currentStatus) {
+    const statuses = [
+        'offen',
+        'bezahlt',
+        'versendet',
+        'storniert'
+    ];
+
+    return statuses.map(function (status) {
+        const selected =
+            status === currentStatus ? 'selected' : '';
+
+        return `
+            <option value="${status}" ${selected}>
+                ${status}
+            </option>
+        `;
+    }).join('');
+}
+
+/**
+ * Registriert den Button zum Aufheben des Kundenfilters.
+ */
+function bindOrderButtons() {
+    $('#showAllOrdersBtn').on('click', function () {
+        currentCustomerId = 0;
+
+        $('#orderFilterLabel').text('Alle Kunden');
+        $(this).addClass('d-none');
+
+        loadAdminOrders();
+    });
+}
+
+/**
+ * Speichert einen geänderten Bestellstatus.
+ */
+$(document).on('click', '.saveOrderStatus', function () {
+    const orderId = Number($(this).data('id'));
+
+    const status = $(
+        `.orderStatus[data-id="${orderId}"]`
+    ).val();
+
+    apiPost('admin.php?action=setOrderStatus', {
+        id: orderId,
+        status: status
+    }).done(function (response) {
+        showMessage(response.message, 'success');
+
+        loadAdminOrders(currentCustomerId);
+
+        if (currentOrderId === orderId) {
+            loadOrderDetails(orderId, false);
+        }
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Bestellstatus konnte nicht geändert werden.',
+            'danger'
+        );
+    });
 });
 
-// Alle Gutscheine inkl. Status auflisten.
+/**
+ * Öffnet die Detailansicht einer Bestellung.
+ */
+$(document).on('click', '.showOrderDetails', function () {
+    const orderId = Number($(this).data('id'));
+    loadOrderDetails(orderId, true);
+});
+
+/**
+ * Lädt Kundendaten und einzelne Positionen einer Bestellung.
+ */
+function loadOrderDetails(orderId, openModal = true) {
+    currentOrderId = orderId;
+
+    apiGet('admin.php', {
+        action: 'orderDetails',
+        id: orderId
+    }).done(function (response) {
+        const order = response.order;
+
+        $('#orderDetailsTitle').text(
+            `Bestellung #${order.id}`
+        );
+
+        $('#orderDetailsMeta').html(`
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <strong>Kunde</strong><br>
+                    ${escapeHtml(order.firstname)}
+                    ${escapeHtml(order.lastname)}<br>
+                    ${escapeHtml(order.email)}
+                </div>
+
+                <div class="col-md-4">
+                    <strong>Anschrift</strong><br>
+                    ${escapeHtml(order.address)}<br>
+                    ${escapeHtml(order.zip)}
+                    ${escapeHtml(order.city)}
+                </div>
+
+                <div class="col-md-4">
+                    <strong>Status:</strong>
+                    ${escapeHtml(order.status)}<br>
+
+                    <strong>Datum:</strong>
+                    ${escapeHtml(order.order_date)}<br>
+
+                    <strong>Gesamt:</strong>
+                    ${money(order.total_amount)}
+                </div>
+            </div>
+        `);
+
+        renderOrderItems(response.items);
+
+        if (openModal) {
+            const modalElement =
+                document.getElementById('orderDetailsModal');
+
+            bootstrap.Modal
+                .getOrCreateInstance(modalElement)
+                .show();
+        }
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Bestelldetails konnten nicht geladen werden.',
+            'danger'
+        );
+    });
+}
+
+/**
+ * Rendert die sichtbaren Positionen einer Bestellung.
+ */
+function renderOrderItems(items) {
+    if (!items.length) {
+        $('#orderItemsList').html(`
+            <div class="alert alert-warning">
+                Diese Bestellung enthält keine sichtbaren Positionen.
+            </div>
+        `);
+        return;
+    }
+
+    let html = `
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Produkt</th>
+                        <th>Einzelpreis</th>
+                        <th>Menge</th>
+                        <th>Positionswert</th>
+                        <th>Aktion</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+
+    items.forEach(function (item) {
+        const lineTotal =
+            Number(item.product_price) *
+            Number(item.quantity);
+
+        html += `
+            <tr>
+                <td>${escapeHtml(item.product_name)}</td>
+
+                <td>${money(item.product_price)}</td>
+
+                <td>${item.quantity}</td>
+
+                <td>${money(lineTotal)}</td>
+
+                <td>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger removeOrderItem"
+                            data-id="${item.id}">
+                        Aus Bestellung entfernen
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+
+    html += `
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    $('#orderItemsList').html(html);
+}
+
+/**
+ * Blendet eine einzelne Bestellposition aus.
+ */
+$(document).on('click', '.removeOrderItem', function () {
+    const confirmed = window.confirm(
+        'Soll diese Position wirklich entfernt werden?'
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    apiPost('admin.php?action=removeOrderItem', {
+        id: Number($(this).data('id'))
+    }).done(function (response) {
+        showMessage(response.message, 'success');
+
+        loadOrderDetails(currentOrderId, false);
+        loadAdminOrders(currentCustomerId);
+    }).fail(function (xhr) {
+        showMessage(
+            xhr.responseJSON?.message ||
+            'Bestellposition konnte nicht entfernt werden.',
+            'danger'
+        );
+    });
+});
+
+/**
+ * Registriert das Formular zum Erstellen eines Gutscheins.
+ */
+function bindVoucherForm() {
+    $('#voucherForm').on('submit', function (event) {
+        event.preventDefault();
+
+        const data =
+            Object.fromEntries(new FormData(this).entries());
+
+        apiPost('vouchers.php?action=create', data)
+            .done(function (response) {
+                showMessage(
+                    `${response.message} Code: ${response.code}`,
+                    'success'
+                );
+
+                $('#voucherForm')[0].reset();
+                loadVouchers();
+            })
+            .fail(function (xhr) {
+                showMessage(
+                    xhr.responseJSON?.message ||
+                    'Gutschein konnte nicht erstellt werden.',
+                    'danger'
+                );
+            });
+    });
+}
+
+/**
+ * Lädt alle Gutscheine für den Adminbereich.
+ */
 function loadVouchers() {
-    apiGet('vouchers.php', { action: 'adminList' }).done(res => {
-        let html = '<table class="table bg-white"><tr><th>Code</th><th>Wert</th><th>Restwert</th><th>Ablaufdatum</th><th>Status</th></tr>';
-        res.vouchers.forEach(v => html += `<tr><td><b>${v.code}</b></td><td>${money(v.value)}</td><td>${money(v.remaining_value)}</td><td>${v.valid_until}</td><td>${v.status}</td></tr>`);
-        $('#voucherList').html(html + '</table>');
-    }).fail(() => window.location.href = 'login.html');
+    apiGet('vouchers.php', {
+        action: 'adminList'
+    }).done(function (response) {
+        let html = `
+            <div class="table-responsive">
+                <table class="table bg-white">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Wert</th>
+                            <th>Restwert</th>
+                            <th>Ablaufdatum</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        response.vouchers.forEach(function (voucher) {
+            html += `
+                <tr>
+                    <td>
+                        <strong>${escapeHtml(voucher.code)}</strong>
+                    </td>
+
+                    <td>${money(voucher.value)}</td>
+
+                    <td>${money(voucher.remaining_value)}</td>
+
+                    <td>${escapeHtml(voucher.valid_until)}</td>
+
+                    <td>${escapeHtml(voucher.status)}</td>
+                </tr>
+            `;
+        });
+
+        html += `
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+        $('#voucherList').html(html);
+    }).fail(function () {
+        window.location.href = 'login.html';
+    });
 }

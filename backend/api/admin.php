@@ -1,187 +1,468 @@
 <?php
-/**
- * admin.php
- * ----------------------------------------------------------------------------
- * API-Endpunkt für alle Administrator-Funktionen des Webshops:
- *  - Produkte auflisten / anlegen / bearbeiten / löschen
- *  - Kunden auflisten und aktiv/inaktiv schalten
- *  - Bestellungen auflisten, Details einsehen, Status ändern,
- *    einzelne Positionen aus einer Bestellung entfernen
- *
- * Alle Aktionen werden über den GET-Parameter ?action=... gesteuert.
- * Zugriff ist ausschließlich für eingeloggte Admins erlaubt (requireAdmin()).
- */
 
 require_once __DIR__ . '/../logic/bootstrap.php';
 
+/*
+ * Sämtliche Funktionen in dieser Datei dürfen nur von
+ * Administratoren ausgeführt werden.
+ */
 $action = $_GET['action'] ?? '';
 $db = Database::getConnection();
 
-// Schützt ALLE folgenden Aktionen: nur Admins dürfen hier weitermachen.
 Auth::requireAdmin();
 
 try {
-    // ------------------------------------------------------------------
-    // Produkte für die Admin-Übersicht laden (inkl. inaktive Produkte).
-    // ------------------------------------------------------------------
+    /*
+     * Liefert alle Produkte für die Verwaltungsansicht.
+     * Auch deaktivierte Produkte werden angezeigt.
+     */
     if ($action === 'products') {
-        $rows = $db->query('SELECT p.*, c.name AS category_name
-                            FROM products p
-                            JOIN categories c ON c.id = p.category_id
-                            ORDER BY p.id DESC')->fetchAll();
-        Response::json(true, ['products' => $rows]);
+        $sql = '
+            SELECT
+                p.*,
+                c.name AS category_name
+            FROM products p
+            INNER JOIN categories c
+                ON c.id = p.category_id
+            ORDER BY p.id DESC
+        ';
+
+        $products = $db->query($sql)->fetchAll();
+
+        Response::json(true, [
+            'products' => $products
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Produkt anlegen ODER bearbeiten.
-    // Ist eine id > 0 vorhanden, wird ein vorhandenes Produkt aktualisiert,
-    // sonst ein neues angelegt. Daten kommen als multipart/form-data, weil
-    // optional ein Bild hochgeladen wird.
-    // ------------------------------------------------------------------
+    /*
+     * Erstellt ein neues Produkt oder aktualisiert ein vorhandenes.
+     * Bei id > 0 wird ein UPDATE durchgeführt.
+     */
     if ($action === 'saveProduct') {
-        $id          = (int)($_POST['id'] ?? 0);
-        $categoryId  = (int)($_POST['category_id'] ?? 0);
-        $name        = trim($_POST['name'] ?? '');
+        $id = (int)($_POST['id'] ?? 0);
+        $categoryId = (int)($_POST['category_id'] ?? 0);
+
+        $name = trim($_POST['name'] ?? '');
         $description = trim($_POST['description'] ?? '');
-        $rating      = (float)($_POST['rating'] ?? 0);
-        $price       = (float)($_POST['price'] ?? 0);
 
-        // Serverseitige Pflichtfeld-Prüfung.
-        if (!$categoryId || $name === '' || $description === '' || $price <= 0) {
-            Response::error('Produktdaten sind unvollständig.');
+        $rating = (float)($_POST['rating'] ?? 0);
+        $price = (float)($_POST['price'] ?? 0);
+
+        if (
+            $categoryId <= 0 ||
+            $name === '' ||
+            $description === '' ||
+            $price <= 0
+        ) {
+            Response::error(
+                'Produktdaten sind unvollständig.'
+            );
         }
 
-        // Standardbild bzw. bisheriges Bild beibehalten, wenn kein neues kommt.
-        $imagePath = $_POST['old_image'] ?? 'default-product.svg';
-        if ($imagePath === '') {
-            $imagePath = 'default-product.svg';
+        if ($rating < 0 || $rating > 5) {
+            Response::error(
+                'Die Bewertung muss zwischen 0 und 5 liegen.'
+            );
         }
 
-        // Falls ein Bild hochgeladen wurde: Typ prüfen und sicher speichern.
+        /*
+         * Wenn kein neues Bild gewählt wurde,
+         * bleibt der bisherige Bildpfad erhalten.
+         */
+        $imagePath =
+            trim($_POST['old_image'] ?? '')
+            ?: 'default-product.svg';
+
         if (!empty($_FILES['image']['name'])) {
-            $allowed = [
-                'image/jpeg'    => 'jpg',
-                'image/png'     => 'png',
-                'image/webp'    => 'webp',
+            if ($_FILES['image']['error'] !== UPLOAD_ERR_OK) {
+                Response::error(
+                    'Das Bild konnte nicht hochgeladen werden.'
+                );
+            }
+
+            $allowedTypes = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/webp' => 'webp',
                 'image/svg+xml' => 'svg'
             ];
-            $mime = mime_content_type($_FILES['image']['tmp_name']);
-            if (!isset($allowed[$mime])) {
-                Response::error('Nur JPG, PNG, WEBP oder SVG erlaubt.');
+
+            $mimeType =
+                mime_content_type($_FILES['image']['tmp_name']);
+
+            if (!isset($allowedTypes[$mimeType])) {
+                Response::error(
+                    'Nur JPG, PNG, WEBP oder SVG sind erlaubt.'
+                );
             }
-            // Eindeutiger Dateiname, damit nichts überschrieben wird.
-            $imagePath = uniqid('product_', true) . '.' . $allowed[$mime];
-            move_uploaded_file($_FILES['image']['tmp_name'], __DIR__ . '/../productpictures/' . $imagePath);
+
+            $imagePath =
+                uniqid('product_', true) .
+                '.' .
+                $allowedTypes[$mimeType];
+
+            $targetPath =
+                __DIR__ .
+                '/../productpictures/' .
+                $imagePath;
+
+            if (
+                !move_uploaded_file(
+                    $_FILES['image']['tmp_name'],
+                    $targetPath
+                )
+            ) {
+                Response::error(
+                    'Das Bild konnte nicht gespeichert werden.'
+                );
+            }
         }
 
         if ($id > 0) {
-            // UPDATE eines bestehenden Produkts.
-            $stmt = $db->prepare('UPDATE products
-                                  SET category_id=?, name=?, description=?, rating=?, price=?, image_path=?
-                                  WHERE id=?');
-            $stmt->execute([$categoryId, $name, $description, $rating, $price, $imagePath, $id]);
-            Response::json(true, ['message' => 'Produkt aktualisiert.']);
-        } else {
-            // INSERT eines neuen Produkts.
-            $stmt = $db->prepare('INSERT INTO products (category_id, name, description, rating, price, image_path)
-                                  VALUES (?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$categoryId, $name, $description, $rating, $price, $imagePath]);
-            Response::json(true, ['message' => 'Produkt gespeichert.']);
+            $sql = '
+                UPDATE products
+                SET
+                    category_id = ?,
+                    name = ?,
+                    description = ?,
+                    rating = ?,
+                    price = ?,
+                    image_path = ?
+                WHERE id = ?
+            ';
+
+            $statement = $db->prepare($sql);
+
+            $statement->execute([
+                $categoryId,
+                $name,
+                $description,
+                $rating,
+                $price,
+                $imagePath,
+                $id
+            ]);
+
+            Response::json(true, [
+                'message' => 'Produkt wurde aktualisiert.',
+                'id' => $id
+            ]);
         }
+
+        $sql = '
+            INSERT INTO products
+            (
+                category_id,
+                name,
+                description,
+                rating,
+                price,
+                image_path
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+        ';
+
+        $statement = $db->prepare($sql);
+
+        $statement->execute([
+            $categoryId,
+            $name,
+            $description,
+            $rating,
+            $price,
+            $imagePath
+        ]);
+
+        Response::json(true, [
+            'message' => 'Produkt wurde angelegt.',
+            'id' => (int)$db->lastInsertId()
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Produkt löschen (Soft-Delete: is_active = 0, damit alte Bestellungen
-    // weiterhin gültig bleiben).
-    // ------------------------------------------------------------------
+    /*
+     * Produkte werden nicht vollständig gelöscht.
+     * Dadurch bleiben alte Bestellungen nachvollziehbar.
+     */
     if ($action === 'deleteProduct') {
         $data = Validator::post();
-        $stmt = $db->prepare('UPDATE products SET is_active = 0 WHERE id = ?');
-        $stmt->execute([(int)$data['id']]);
-        Response::json(true, ['message' => 'Produkt gelöscht/deaktiviert.']);
+        $productId = (int)($data['id'] ?? 0);
+
+        if ($productId <= 0) {
+            Response::error('Ungültige Produkt-ID.');
+        }
+
+        $statement = $db->prepare(
+            'UPDATE products SET is_active = 0 WHERE id = ?'
+        );
+
+        $statement->execute([$productId]);
+
+        Response::json(true, [
+            'message' => 'Produkt wurde deaktiviert.'
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Alle Kunden auflisten (keine Admins).
-    // ------------------------------------------------------------------
+    /*
+     * Liefert alle registrierten Kunden.
+     */
     if ($action === 'customers') {
-        $rows = $db->query('SELECT id, firstname, lastname, email, username, is_active, created_at
-                            FROM users
-                            WHERE role = "customer"
-                            ORDER BY lastname')->fetchAll();
-        Response::json(true, ['customers' => $rows]);
+        $sql = '
+            SELECT
+                id,
+                firstname,
+                lastname,
+                email,
+                username,
+                is_active,
+                created_at
+            FROM users
+            WHERE role = "customer"
+            ORDER BY lastname, firstname
+        ';
+
+        $customers = $db->query($sql)->fetchAll();
+
+        Response::json(true, [
+            'customers' => $customers
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Kunde aktiv/inaktiv schalten. Inaktive Kunden können sich nicht mehr
-    // einloggen und nichts mehr bestellen.
-    // ------------------------------------------------------------------
+    /*
+     * Aktiviert oder deaktiviert einen Kunden.
+     */
     if ($action === 'setCustomerActive') {
         $data = Validator::post();
-        $stmt = $db->prepare('UPDATE users SET is_active = ? WHERE id = ? AND role = "customer"');
-        $stmt->execute([(int)$data['is_active'], (int)$data['id']]);
-        Response::json(true, ['message' => 'Kundenstatus aktualisiert.']);
+
+        $customerId = (int)($data['id'] ?? 0);
+
+        $isActive =
+            (int)($data['is_active'] ?? 0) === 1
+            ? 1
+            : 0;
+
+        if ($customerId <= 0) {
+            Response::error('Ungültige Kunden-ID.');
+        }
+
+        $statement = $db->prepare(
+            'UPDATE users
+             SET is_active = ?
+             WHERE id = ?
+             AND role = "customer"'
+        );
+
+        $statement->execute([
+            $isActive,
+            $customerId
+        ]);
+
+        Response::json(true, [
+            'message' => 'Kundenstatus wurde aktualisiert.'
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Alle Bestellungen auflisten (mit Kundenname für die Übersicht).
-    // ------------------------------------------------------------------
+    /*
+     * Liefert alle Bestellungen oder nur die Bestellungen
+     * eines bestimmten Kunden.
+     */
     if ($action === 'orders') {
-        $rows = $db->query('SELECT o.*, CONCAT(u.firstname, " ", u.lastname) AS customer_name
-                            FROM orders o
-                            JOIN users u ON u.id = o.user_id
-                            ORDER BY o.order_date DESC')->fetchAll();
-        Response::json(true, ['orders' => $rows]);
+        $customerId =
+            (int)($_GET['customer_id'] ?? 0);
+
+        $baseSql = '
+            SELECT
+                o.*,
+                u.id AS customer_id,
+                CONCAT(
+                    u.firstname,
+                    " ",
+                    u.lastname
+                ) AS customer_name,
+                u.email AS customer_email
+            FROM orders o
+            INNER JOIN users u
+                ON u.id = o.user_id
+        ';
+
+        if ($customerId > 0) {
+            $statement = $db->prepare(
+                $baseSql .
+                ' WHERE u.id = ?
+                  ORDER BY o.order_date DESC'
+            );
+
+            $statement->execute([$customerId]);
+
+            $orders = $statement->fetchAll();
+        } else {
+            $orders = $db->query(
+                $baseSql .
+                ' ORDER BY o.order_date DESC'
+            )->fetchAll();
+        }
+
+        Response::json(true, [
+            'orders' => $orders
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Detailansicht einer einzelnen Bestellung für den Admin:
-    // Bestellkopf inkl. Kundenadresse + alle (sichtbaren) Positionen.
-    // Wird für "Bestelldetails einsehen" und "Bestellung bearbeiten" genutzt.
-    // ------------------------------------------------------------------
+    /*
+     * Liefert die Daten einer Bestellung sowie
+     * alle sichtbaren Bestellpositionen.
+     */
     if ($action === 'orderDetails') {
         $orderId = (int)($_GET['id'] ?? 0);
-        $stmt = $db->prepare('SELECT o.*,
-                                     CONCAT(u.firstname, " ", u.lastname) AS customer_name,
-                                     u.address, u.zip, u.city, u.email
-                              FROM orders o
-                              JOIN users u ON u.id = o.user_id
-                              WHERE o.id = ?');
-        $stmt->execute([$orderId]);
-        $order = $stmt->fetch();
-        if (!$order) {
-            Response::error('Bestellung nicht gefunden.', 404);
+
+        if ($orderId <= 0) {
+            Response::error('Ungültige Bestell-ID.');
         }
-        // Nur sichtbare Positionen (entfernte Positionen haben is_visible = 0).
-        $stmt = $db->prepare('SELECT * FROM order_items WHERE order_id = ? AND is_visible = 1');
-        $stmt->execute([$orderId]);
-        Response::json(true, ['order' => $order, 'items' => $stmt->fetchAll()]);
+
+        $sql = '
+            SELECT
+                o.*,
+                u.id AS customer_id,
+                u.firstname,
+                u.lastname,
+                u.email,
+                u.address,
+                u.zip,
+                u.city
+            FROM orders o
+            INNER JOIN users u
+                ON u.id = o.user_id
+            WHERE o.id = ?
+        ';
+
+        $statement = $db->prepare($sql);
+        $statement->execute([$orderId]);
+
+        $order = $statement->fetch();
+
+        if (!$order) {
+            Response::error(
+                'Bestellung wurde nicht gefunden.',
+                404
+            );
+        }
+
+        $sql = '
+            SELECT
+                id,
+                order_id,
+                product_id,
+                product_name,
+                product_price,
+                quantity
+            FROM order_items
+            WHERE order_id = ?
+            AND is_visible = 1
+            ORDER BY id
+        ';
+
+        $statement = $db->prepare($sql);
+        $statement->execute([$orderId]);
+
+        $items = $statement->fetchAll();
+
+        Response::json(true, [
+            'order' => $order,
+            'items' => $items
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Bestellstatus ändern (offen / bezahlt / versendet / storniert).
-    // ------------------------------------------------------------------
+    /*
+     * Ändert den Status einer Bestellung.
+     * Nur gültige ENUM-Werte werden akzeptiert.
+     */
     if ($action === 'setOrderStatus') {
         $data = Validator::post();
-        $stmt = $db->prepare('UPDATE orders SET status = ? WHERE id = ?');
-        $stmt->execute([$data['status'], (int)$data['id']]);
-        Response::json(true, ['message' => 'Bestellstatus geändert.']);
+
+        $orderId = (int)($data['id'] ?? 0);
+        $status = trim($data['status'] ?? '');
+
+        $allowedStatuses = [
+            'offen',
+            'bezahlt',
+            'versendet',
+            'storniert'
+        ];
+
+        if (
+            $orderId <= 0 ||
+            !in_array(
+                $status,
+                $allowedStatuses,
+                true
+            )
+        ) {
+            Response::error(
+                'Ungültige Bestellung oder ungültiger Status.'
+            );
+        }
+
+        $statement = $db->prepare(
+            'UPDATE orders
+             SET status = ?
+             WHERE id = ?'
+        );
+
+        $statement->execute([
+            $status,
+            $orderId
+        ]);
+
+        Response::json(true, [
+            'message' => 'Bestellstatus wurde geändert.'
+        ]);
     }
 
-    // ------------------------------------------------------------------
-    // Einzelne Position aus einer Bestellung entfernen (Soft-Delete:
-    // is_visible = 0). Die Position ist danach auch für den Kunden
-    // unsichtbar, bleibt aber für die Nachvollziehbarkeit in der DB.
-    // ------------------------------------------------------------------
+    /*
+     * Entfernt eine Bestellposition logisch.
+     * Die Position bleibt in der Datenbank bestehen,
+     * wird aber für Kunde und Rechnung ausgeblendet.
+     */
     if ($action === 'removeOrderItem') {
         $data = Validator::post();
-        $stmt = $db->prepare('UPDATE order_items SET is_visible = 0 WHERE id = ?');
-        $stmt->execute([(int)$data['id']]);
-        Response::json(true, ['message' => 'Produkt aus Bestellung entfernt.']);
+
+        $itemId = (int)($data['id'] ?? 0);
+
+        if ($itemId <= 0) {
+            Response::error(
+                'Ungültige Bestellposition.'
+            );
+        }
+
+        $statement = $db->prepare(
+            'UPDATE order_items
+             SET is_visible = 0
+             WHERE id = ?
+             AND is_visible = 1'
+        );
+
+        $statement->execute([$itemId]);
+
+        if ($statement->rowCount() === 0) {
+            Response::error(
+                'Bestellposition wurde nicht gefunden.',
+                404
+            );
+        }
+
+        Response::json(true, [
+            'message' =>
+                'Produkt wurde aus der Bestellung entfernt.'
+        ]);
     }
 
-    // Keine passende Aktion gefunden.
-    Response::error('Unbekannte Aktion.', 404);
-} catch (Throwable $e) {
-    Response::error('Serverfehler: ' . $e->getMessage(), 500);
+    Response::error(
+        'Unbekannte Aktion.',
+        404
+    );
+
+} catch (Throwable $exception) {
+    Response::error(
+        'Serverfehler: ' .
+        $exception->getMessage(),
+        500
+    );
 }

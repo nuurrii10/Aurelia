@@ -45,3 +45,12 @@ function showMessage(message, type = 'info') {
 function money(value) {
     return Number(value || 0).toFixed(2).replace('.', ',') + ' €';
 }
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+}

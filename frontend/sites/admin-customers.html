@@ -1,29 +1,184 @@
-<!DOCTYPE html><html lang="de"><head><title>Admin Kunden - Aurelia</title>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="../res/css/style.css" rel="stylesheet">
-</head><body>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Admin Kunden und Bestellungen - Aurelia</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="../res/css/style.css"
+          rel="stylesheet">
+</head>
+
+<body>
+
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top">
-  <div class="container"><a class="navbar-brand" href="../index.html">Aurelia</a>
-  <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"><span class="navbar-toggler-icon"></span></button>
-  <div class="collapse navbar-collapse" id="navbarNav"><ul id="mainNav" class="navbar-nav me-auto"></ul><span id="loginStatus" class="text-white small"></span></div></div>
+    <div class="container">
+
+        <a class="navbar-brand"
+           href="../index.html">
+            Aurelia
+        </a>
+
+        <button class="navbar-toggler"
+                type="button"
+                data-bs-toggle="collapse"
+                data-bs-target="#navbarNav"
+                aria-controls="navbarNav"
+                aria-expanded="false"
+                aria-label="Navigation öffnen">
+
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse"
+             id="navbarNav">
+
+            <!--
+                Die Navigationspunkte werden durch app.js
+                abhängig von der Benutzerrolle erzeugt.
+            -->
+            <ul id="mainNav"
+                class="navbar-nav me-auto">
+            </ul>
+
+            <!-- Anzeige des eingeloggten Benutzers -->
+            <span id="loginStatus"
+                  class="text-white small">
+            </span>
+        </div>
+    </div>
 </nav>
 
-<div class="container mt-4"><div id="message"></div>
-  <h1>Kunden bearbeiten</h1>
-  <div id="customersList"></div>
+<main class="container mt-4 mb-5">
 
-  <h2 class="mt-5">Bestellungen</h2>
-  <p class="text-muted small">Über "Details" können die Positionen einer Bestellung eingesehen, einzelne Produkte entfernt und der Status geändert werden.</p>
-  <div id="adminOrders"></div>
+    <!-- Erfolgs- und Fehlermeldungen -->
+    <div id="message"></div>
 
-  <!-- Hier wird die Detailansicht der gewählten Bestellung eingeblendet. -->
-  <div id="orderDetails"></div>
+    <section>
+
+        <h1>Kunden bearbeiten</h1>
+
+        <p class="text-muted">
+            Kunden aktivieren oder deaktivieren und deren
+            Bestellungen mit einzelnen Bestellpositionen einsehen.
+        </p>
+
+        <!--
+            Die Kundenliste wird durch admin.js geladen.
+        -->
+        <div id="customersList"></div>
+
+    </section>
+
+    <section id="ordersSection"
+             class="mt-5">
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+
+            <div>
+                <h2 class="mb-1">
+                    Bestellungen
+                </h2>
+
+                <!--
+                    Zeigt an, ob alle Bestellungen oder nur
+                    jene eines ausgewählten Kunden dargestellt werden.
+                -->
+                <div id="orderFilterLabel"
+                     class="text-muted">
+                    Alle Kunden
+                </div>
+            </div>
+
+            <button id="showAllOrdersBtn"
+                    type="button"
+                    class="btn btn-outline-secondary d-none">
+                Alle Bestellungen anzeigen
+            </button>
+        </div>
+
+        <!--
+            Die Bestellübersicht wird durch admin.js geladen.
+        -->
+        <div id="adminOrders"></div>
+
+    </section>
+</main>
+
+<!--
+    Modal für die Detailansicht einer Bestellung.
+    Hier werden Kundendaten und einzelne Bestellpositionen angezeigt.
+-->
+<div class="modal fade"
+     id="orderDetailsModal"
+     tabindex="-1"
+     aria-labelledby="orderDetailsTitle"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+
+        <div class="modal-content">
+
+            <div class="modal-header">
+
+                <h2 id="orderDetailsTitle"
+                    class="modal-title fs-5">
+                    Bestelldetails
+                </h2>
+
+                <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Schließen">
+                </button>
+            </div>
+
+            <div class="modal-body">
+
+                <!--
+                    Kundendaten, Anschrift, Datum,
+                    Status und Gesamtbetrag.
+                -->
+                <div id="orderDetailsMeta"
+                     class="mb-4">
+                </div>
+
+                <!--
+                    Hier werden die einzelnen Produkte
+                    der Bestellung angezeigt.
+                -->
+                <div id="orderItemsList"></div>
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button type="button"
+                        class="btn btn-secondary"
+                        data-bs-dismiss="modal">
+                    Schließen
+                </button>
+
+            </div>
+        </div>
+    </div>
 </div>
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
 <script src="../res/js/api.js"></script>
+
 <script src="../res/js/app.js"></script>
-<script src="../res/js/admin.js"></script></body></html>
+
+<script src="../res/js/admin.js"></script>
+
+</body>
+</html>
