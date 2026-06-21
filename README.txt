@@ -12,7 +12,7 @@ Technologien:
 
 Installation mit XAMPP:
 1. ZIP-Datei entpacken.
-2. Den entpackten Projektordner nach "xampp/htdocs" kopieren und in "aurelia" umbenennen.
+2. Den entpackten Projektordner nach "xampp/htdocs" kopieren.
 3. In XAMPP Apache und MySQL starten.
 4. Browser öffnen: http://localhost/phpmyadmin
 5. Oben auf "SQL" klicken.
