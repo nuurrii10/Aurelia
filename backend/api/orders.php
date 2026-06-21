@@ -81,6 +81,16 @@ try {
             $paymentId = null;
         }
 
+        // Deckt der Gutschein den Betrag NICHT vollständig, bleibt ein Restbetrag
+        // offen. Dann muss zwingend eine Zahlungsmethode gewählt sein, sonst wäre
+        // die Bestellung unbezahlt (vgl. Angabe 5c/5d). Andernfalls abbrechen,
+        // Transaktion zurückrollen und die Produkte im Warenkorb belassen.
+        if ($total > 0.005 && !$paymentId) {
+            $db->rollBack();
+            Response::error('Der Gutschein deckt den Betrag nicht vollständig ab (offen: '
+                . number_format($total, 2, ',', '.') . ' €). Bitte zusätzlich eine Zahlungsmethode auswählen.');
+        }
+
         // Bestellkopf speichern.
         $stmt = $db->prepare('INSERT INTO orders (user_id, total_amount, voucher_id, payment_method_id)
                               VALUES (?, ?, ?, ?)');
