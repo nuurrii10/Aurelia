@@ -12,7 +12,7 @@ Technologien:
 
 Installation mit XAMPP:
 1. ZIP-Datei entpacken.
-2. Den Ordner "aurelia-webshop-fashion" nach "xampp/htdocs" kopieren.
+2. Den entpackten Projektordner nach "xampp/htdocs" kopieren und in "aurelia" umbenennen.
 3. In XAMPP Apache und MySQL starten.
 4. Browser öffnen: http://localhost/phpmyadmin
 5. Oben auf "SQL" klicken.
@@ -20,7 +20,7 @@ Installation mit XAMPP:
    database/SQL_BEFEHL_AURELIA_WEBSHOP.sql
    Alternativ kann die Datei database/aurelia_webshop.sql über "Importieren" geladen werden.
 7. Projekt öffnen:
-   http://localhost/aurelia-webshop-fashion/frontend/index.html
+   http://localhost/aurelia/frontend/index.html
 
 DB-Zugangsdaten:
 Datei: backend/config/dbaccess.php

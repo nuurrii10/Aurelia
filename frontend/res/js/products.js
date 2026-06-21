@@ -8,8 +8,7 @@
  */
 
 $(document).ready(function () {
-    loadCategories();
-    loadProducts();
+    loadCategories(); // waehlt die erste Kategorie aus und laedt deren Produkte
 
     // Live-Suche: bei jedem Tastendruck neu laden (ohne Reload).
     $('#searchInput').on('keyup', function () {
@@ -28,6 +27,12 @@ function loadCategories() {
         let html = '<option value="">Alle Kategorien</option>';
         res.categories.forEach(c => html += `<option value="${c.id}">${c.name}</option>`);
         $('#categorySelect').html(html);
+        // Laut Angabe (3a): erste Kategorie standardmaessig auswaehlen ...
+        if (res.categories.length) {
+            $('#categorySelect').val(res.categories[0].id);
+        }
+        // ... und direkt deren Produkte laden.
+        loadProducts();
     });
 }
 

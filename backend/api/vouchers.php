@@ -52,6 +52,14 @@ try {
         Auth::requireAdmin();
         $missing = Validator::required($data, ['value', 'valid_until']);
         if ($missing) Response::error('Wert und Ablaufdatum sind erforderlich.');
+        // Wert muss positiv sein.
+        if ((float)$data['value'] <= 0) {
+            Response::error('Der Gutscheinwert muss groesser als 0 sein.');
+        }
+        // Ablaufdatum darf nicht in der Vergangenheit liegen.
+        if ($data['valid_until'] < date('Y-m-d')) {
+            Response::error('Das Ablaufdatum darf nicht in der Vergangenheit liegen.');
+        }
         // Code so lange neu würfeln, bis er eindeutig ist.
         do {
             $code = generateVoucherCode();

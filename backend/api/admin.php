@@ -432,21 +432,63 @@ try {
             );
         }
 
+        $db->beginTransaction();
+
+        /*
+         * Position (inkl. Bestell-ID und Positionswert) laden -
+         * nur wenn sie aktuell noch sichtbar ist.
+         */
         $statement = $db->prepare(
-            'UPDATE order_items
-             SET is_visible = 0
+            'SELECT order_id, product_price, quantity
+             FROM order_items
              WHERE id = ?
              AND is_visible = 1'
         );
 
         $statement->execute([$itemId]);
+        $item = $statement->fetch();
 
-        if ($statement->rowCount() === 0) {
+        if (!$item) {
+            $db->rollBack();
             Response::error(
                 'Bestellposition wurde nicht gefunden.',
                 404
             );
         }
+
+        /*
+         * Position logisch ausblenden.
+         */
+        $statement = $db->prepare(
+            'UPDATE order_items
+             SET is_visible = 0
+             WHERE id = ?'
+        );
+
+        $statement->execute([$itemId]);
+
+        /*
+         * Gesamtsumme der Bestellung um den Positionswert verringern.
+         * Ein eventueller Gutscheinrabatt bleibt dabei automatisch erhalten,
+         * da nur der Bruttowert der entfernten Position abgezogen wird.
+         * Die Summe kann nie unter 0 fallen.
+         */
+        $lineValue =
+            (float)$item['product_price'] *
+            (int)$item['quantity'];
+
+        $statement = $db->prepare(
+            'UPDATE orders
+             SET total_amount = GREATEST(total_amount - ?, 0)
+             WHERE id = ?'
+        );
+
+        $statement->execute([
+            $lineValue,
+            (int)$item['order_id']
+        ]);
+
+        $db->commit();
 
         Response::json(true, [
             'message' =>
